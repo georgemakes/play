@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Play</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#17332f;color:#fff6e3;font:18px/1.5 system-ui,sans-serif}
+form{width:min(420px,90vw);display:grid;gap:14px}
+h1{font-size:44px;line-height:1.05;margin:0 0 6px}
+input,button{font:inherit;min-height:52px;border-radius:10px;border:0;padding:10px 16px;width:100%}
+input{background:#fff6e3;color:#17332f}
+button{background:#ffb13b;color:#17332f;font-weight:700;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid #fff;outline-offset:3px}
+progress{width:100%;height:10px;accent-color:#ffb13b}
+p{margin:0;min-height:27px}
+</style>
+</head>
+<body>
+<form id="f">
+<h1>Play</h1>
+<label for="pw">Password</label>
+<input id="pw" type="password" autocomplete="current-password" autocapitalize="none" required autofocus>
+<div id="games" style="display:grid;gap:14px"></div>
+<progress id="bar" max="1" value="0" hidden></progress>
+<p id="say" role="status"></p>
+</form>
+<script>
+{
+const GAMES=[['dino','Before the Sky Falls'],['dog','Avalanche Dog']]
+const $=i=>document.getElementById(i),say=t=>$('say').textContent=t
+$('games').innerHTML=GAMES.map(([id,n])=>`<button type="submit" value="${id}">${n}</button>`).join('')
+const lock=on=>document.querySelectorAll('button').forEach(b=>b.disabled=on)
+$('f').addEventListener('submit',async e=>{
+  e.preventDefault()
+  const id=(e.submitter||document.querySelector('button')).value,pass=$('pw').value.trim().toLowerCase().replace(/[^a-z0-9]+/g,' ')
+  lock(true);$('bar').hidden=false;$('bar').value=0;say('Downloading')
+  try{
+    const r=await fetch(id+'.bin',{cache:'no-cache'});if(!r.ok)throw Error('missing')
+    const size=+r.headers.get('content-length')||12e6,parts=[],rd=r.body.getReader();let got=0
+    for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);got+=value.length;$('bar').value=Math.min(1,got/size)}
+    say('Opening')
+    const b=new Uint8Array(await new Blob(parts).arrayBuffer())
+    const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey'])
+    const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:1000000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
+    let zip;try{zip=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28))}catch{say("That password didn't work. Try again.");$('bar').hidden=true;lock(false);$('pw').select();return}
+    const html=await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
+    document.open();document.write(html);document.close()
+  }catch(x){say('That didn\'t load. Check the connection and try again.');$('bar').hidden=true;lock(false)}
+})
+}
+</script>
+</body>
+</html>
