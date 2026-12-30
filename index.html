@@ -34,24 +34,30 @@ const GAMES=[['dino','Before the Sky Falls'],['dog','Avalanche Dog']]
 const got={},$=i=>document.getElementById(i),say=t=>$('say').textContent=t
 $('games').innerHTML=GAMES.map(([id,n])=>`<button type="submit" value="${id}">${n}</button>`).join('')
 const lock=on=>document.querySelectorAll('button').forEach(b=>b.disabled=on)
-$('f').addEventListener('submit',async e=>{
-  e.preventDefault()
-  const id=(e.submitter||document.querySelector('button')).value,pass=$('pw').value.trim().toLowerCase().replace(/[^a-z0-9]+/g,' ')
+const keep=(k,v)=>{try{return v===undefined?sessionStorage.getItem(k):sessionStorage.setItem(k,v)}catch{return null}}
+$('f').addEventListener('submit',e=>{e.preventDefault();open_((e.submitter||document.querySelector('button')).value,$('pw').value.trim().toLowerCase().replace(/[^a-z0-9]+/g,' '),false)})
+// "Run again" inside a game reloads this page. Go straight back in, using the copy already on this device.
+const again=new URLSearchParams(location.search).has('dino')?'dino':null
+if(again&&keep('play.pass'))open_(again,keep('play.pass'),true)
+async function open_(id,pass,back){
   lock(true);$('bar').hidden=false;$('bar').value=0;say('Downloading')
   try{
+    if(!got[id]&&back)try{const c=await(await caches.open('play')).match(id+'.bin');if(c)got[id]=new Uint8Array(await c.arrayBuffer())}catch{}
     if(!got[id]){const r=await fetch(id+'.bin',{cache:'no-cache'});if(!r.ok)throw Error('missing')
     const size=+r.headers.get('content-length')||12e6,parts=[],rd=r.body.getReader();let n=0
     for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;$('bar').value=Math.min(1,n/size)}
-    got[id]=new Uint8Array(await new Blob(parts).arrayBuffer())}
+    got[id]=new Uint8Array(await new Blob(parts).arrayBuffer())
+    if(size===got[id].length)try{await(await caches.open('play')).put(id+'.bin',new Response(got[id]))}catch{}}
     say('Opening')
     const b=got[id]
     const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey'])
     const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b.slice(0,16),iterations:1000000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt'])
     let zip;try{zip=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(16,28)},key,b.slice(28))}catch{say("That password didn't work. Try again.");$('bar').hidden=true;lock(false);$('pw').select();return}
+    keep('play.pass',pass)
     const html=await new Response(new Blob([zip]).stream().pipeThrough(new DecompressionStream('gzip'))).text()
     document.open();document.write(html);document.close()
   }catch(x){say('That didn\'t load. Check the connection and try again.');$('bar').hidden=true;lock(false)}
-})
+}
 }
 </script>
 </body>
